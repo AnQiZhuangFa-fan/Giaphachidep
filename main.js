@@ -2546,6 +2546,40 @@ function showCustomRoleDialog() {
   });
 }
 
+const sameTypeConflictGroups = [
+  new Set(["older-brother","older-sister"]),
+  new Set(["ambiguous","lover","married"]),
+  new Set(["father","mother"])
+];
+
+const inverseRelationConflicts = new Map([
+  ["ambiguous","old-ambiguous"],
+  ["lover","ex-lover"],
+  ["married","divorced"],
+  ["mother","adoptive-mother"],
+  ["father","adoptive-father"]
+]);
+
+function getConflictingRelation(avatarA,avatarB,selectedRole) {
+  const selectedId = selectedRole.id;
+  const sameTypeGroup = sameTypeConflictGroups.find(items=>items.has(selectedId));
+  const inverseId = inverseRelationConflicts.get(selectedId);
+
+  return relationPairs.find(relation=>{
+    const samePair =
+      (relation.avatarA===avatarA && relation.avatarB===avatarB) ||
+      (relation.avatarA===avatarB && relation.avatarB===avatarA);
+    if (!samePair) return false;
+
+    const existingId = relation.relationType.id;
+    return Boolean(
+      (sameTypeGroup && sameTypeGroup.has(existingId)) ||
+      existingId===inverseId ||
+      inverseRelationConflicts.get(existingId)===selectedId
+    );
+  }) || null;
+}
+
 function isDuplicateRelation(avatarA,avatarB,selectedRole,customLabel="") {
   return relationPairs.some(relation=>{
     if (relation.relationType.id!==selectedRole.id) return false;
@@ -2720,6 +2754,17 @@ renderer.domElement.addEventListener("pointerup",async event=>{
         return;
       }
       customLabel = result.name;
+    }
+
+    const conflictingRelation = getConflictingRelation(firstRelationAvatar,avatar,selectedRole);
+    if (conflictingRelation) {
+      await showNotice(
+        "Quan hệ không hợp lệ",
+        `Hai thành viên đã có quan hệ “${conflictingRelation.relationType.label}”, không thể thêm quan hệ “${selectedRole.label}” cho cùng cặp thành viên.`
+      );
+      firstRelationAvatar = null;
+      setInstruction("Không thể tạo quan hệ xung đột cho cặp thành viên này.");
+      return;
     }
 
     if (isDuplicateRelation(firstRelationAvatar,avatar,selectedRole,customLabel)) {
