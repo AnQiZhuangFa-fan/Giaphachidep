@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gia phả Chị Đẹp</title>
+  <link rel="stylesheet" href="./style.css">
+  <style>
+    body.member-detail-open .edit-tools,
+    body.member-detail-open #public-inbox-button,
+    body.member-detail-open #admin-inbox-button {
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="search-wrap">
+      <input
+        id="member-search"
+        type="search"
+        placeholder="Tìm theo tên thật hoặc nghệ danh..."
+        autocomplete="off"
+      >
+      <div id="search-results" class="search-results"></div>
+    </div>
+    <div id="family-stats" class="family-stats" aria-live="polite">0 thành viên · 0 quan hệ · 0 couple đã đặt tên</div>
+    <details class="admin-menu">
+        <summary class="admin-toggle" aria-label="Mở đăng nhập Admin">
+          <span>⚙</span>
+        </summary>
+        <div class="admin-panel">
+          <div class="admin-panel-header">
+            <h3>Đăng nhập Admin</h3>
+          </div>
+          <p class="admin-description">
+            Khu vực dành riêng cho quản trị viên.
+          </p>
+          <label for="admin-email">Email Admin</label>
+          <input
+            id="admin-email"
+            type="email"
+            placeholder="Nhập email Admin"
+            autocomplete="username"
+          >
+          <label for="admin-password">Mật khẩu</label>
+          <input
+            id="admin-password"
+            type="password"
+            placeholder="Nhập mật khẩu"
+            autocomplete="current-password"
+          >
+          <button
+            id="admin-login"
+            class="admin-login-button"
+            type="button"
+          >
+            Đăng nhập
+          </button>
+          <p class="admin-note">
+            Đang kết nối Firebase...
+          </p>
+        </div>
+    </details>
+  </header>
+
+  <main>
+    <section id="scene" aria-label="Không gian gia phả 3D"></section>
+
+    <aside id="role-legend" class="role-legend" aria-hidden="true">
+      <div class="legend-header">
+        <h3>Chú giải</h3>
+        <button
+          id="legend-close"
+          class="legend-close"
+          type="button"
+          aria-label="Đóng bảng chú giải"
+        >
+          ×
+        </button>
+      </div>
+      <div class="legend-list">
+        <div class="legend-item"><span class="legend-color" style="background:#FF4800"></span><span>Người yêu</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FF9568"></span><span>Người yêu cũ</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FF6E7D"></span><span>Vợ chồng</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FFB9BD"></span><span>Ly hôn</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#0B8A00"></span><span>Cha</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#ABFFA4"></span><span>Cha nuôi</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#78EFFF"></span><span>Mẹ</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#F4FFAC"></span><span>Mẹ nuôi</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FFD063"></span><span>Mập mờ cũ</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FFB200"></span><span>Mập mờ</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#35006A"></span><span>Chị</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#7F00FF"></span><span>Anh</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#BB77FF"></span><span>Dì</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#00FFAE"></span><span>Hồng hài nhi</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FFAEEC"></span><span>Bạch nguyệt quang</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#B0B0B0"></span><span>Cô</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#FF78FC"></span><span>Thanh mai trúc mã</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#B9C1FF"></span><span>Lò vi sóng</span></div>
+        <div class="legend-item"><span class="legend-color" style="background:#860018"></span><span>Crush</span></div>
+        <div class="legend-item"><span class="legend-color legend-color-other"></span><span>Vai trò khác</span></div>
+      </div>
+    </aside>
+
+    <button
+      id="legend-toggle"
+      class="legend-toggle"
+      type="button"
+      aria-label="Mở bảng chú giải"
+      aria-expanded="false"
+    ></button>
+
+    <div class="edit-tools">
+      <button
+        id="pencil-button"
+        class="tool-button"
+        type="button"
+        aria-label="Mở công cụ chỉnh sửa"
+      >
+        ✎
+      </button>
+      <div id="pencil-panel" class="pencil-panel">
+        <p class="tool-instruction" id="tool-instruction">
+          Chọn một chức năng
+        </p>
+        <div id="role-options" class="role-options"></div>
+        <div class="tool-actions">
+          <button id="eraser-button" type="button">⌫ Xoá</button>
+          <button id="add-member-button" type="button">＋ Thêm người</button>
+          <button id="add-group-button" type="button">＋ Thêm nhóm</button>
+          <button id="edit-member-mode-button" type="button">✎ Sửa</button>
+        </div>
+        <div class="edit-session-actions">
+          <button id="edit-submit" class="edit-submit" type="button">
+            Gửi yêu cầu Admin
+          </button>
+          <button id="edit-cancel" class="edit-cancel" type="button">
+            Không lưu
+          </button>
+        </div>
+        <p id="edit-status" class="edit-status">
+          Đang chỉnh sửa. Chọn Gửi yêu cầu Admin hoặc Không lưu để kết thúc.
+        </p>
+      </div>
+    </div>
+
+    <div id="member-form-overlay" class="modal-overlay" aria-hidden="true">
+      <form id="member-form" class="member-form">
+        <div class="form-heading">
+          <h3>Thêm thành viên</h3>
+          <button
+            id="member-form-close"
+            class="form-close"
+            type="button"
+            aria-label="Đóng"
+          >
+            ×
+          </button>
+        </div>
+        <label for="member-season">Tên mùa / cụm</label>
+        <div class="season-picker" id="season-picker">
+          <input
+            id="member-season"
+            name="season"
+            required
+            autocomplete="off"
+            placeholder="Chọn hoặc nhập tên mùa"
+          >
+          <button id="season-picker-toggle" class="season-picker-toggle" type="button" aria-label="Hiện danh sách mùa" aria-expanded="false"></button>
+          <div id="member-season-options" class="season-options" hidden></div>
+        </div>
+        <div id="member-entries" class="member-entries"></div>
+        <button
+          id="add-member-row"
+          class="add-member-row"
+          type="button"
+        >
+          ＋ Thêm thành viên
+        </button>
+        <button class="form-submit" type="submit">
+          Thêm tất cả vào sơ đồ
+        </button>
+      </form>
+    </div>
+
+    <aside
+      id="member-detail"
+      class="member-detail"
+      aria-hidden="true"
+      aria-label="Thông tin thành viên"
+    >
+      <div class="detail-header">
+        <h2 id="detail-name">Thông tin thành viên</h2>
+        <button
+          id="detail-close"
+          class="close-button"
+          type="button"
+          aria-label="Đóng"
+        >
+          ×
+        </button>
+      </div>
+      <div class="detail-content">
+        <p>
+          <strong>Tên thật:</strong>
+          <span id="detail-real-name">Chưa cập nhật</span>
+        </p>
+        <p>
+          <strong>Nghệ danh:</strong>
+          <span id="detail-stage-name">Chưa cập nhật</span>
+        </p>
+        <p>
+          <strong>Ngày sinh:</strong>
+          <span id="detail-birth-date">Chưa cập nhật</span>
+        </p>
+        <section class="detail-section">
+          <h3>Giới thiệu</h3>
+          <p id="detail-introduction">Chưa có phần giới thiệu.</p>
+        </section>
+        <section class="detail-section">
+          <h3>Quan hệ trực tiếp</h3>
+          <ul id="detail-relations"></ul>
+        </section>
+      </div>
+    </aside>
+
+    <section class="info-panel">
+      <p id="member-info">Chạm vào avatar để xem tên mẫu</p>
+      <button id="reset-view" type="button">Hiện tất cả</button>
+    </section>
+
+    <p class="hint" id="concert-day2-counter" aria-live="polite"></p>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
