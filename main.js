@@ -29,6 +29,7 @@ const groupMeshes = new Map();
 const groupOutlines = new Map();
 const GROUP_OUTLINE_COLORS = ["#E4C0FF", "#C0FFFB", "#FF9F9F", "#FFC1ED", "#C0FFCB", "#FFEEBD"];
 let highlightedGroupIds = new Set();
+let groupHighlightActive = false;
 
 const relationTypes = [
   {id:"lover",label:"Người yêu",color:0xFF4800,directed:false},
@@ -409,29 +410,35 @@ function refreshGroupMembershipOnMembers() {
   }
 }
 
-function groupWorldCenter(group) {
-  const members = group.memberIds.map(id=>allAvatars.find(a=>a.userData.memberId===id)).filter(Boolean);
-  if (!members.length) return null;
-  scene.updateMatrixWorld(true);
-  const points = members.map(avatar=>avatar.getWorldPosition(new THREE.Vector3()));
-  const center = points.reduce((sum,p)=>sum.add(p),new THREE.Vector3()).multiplyScalar(1/points.length);
-  return {members,points,center};
+function getAvatarSeasonKey(avatar) {
+  return String(avatar?.userData?.seasonId || avatar?.userData?.seasonName || avatar?.parent?.userData?.seasonId || avatar?.parent?.userData?.seasonName || "Chưa phân mùa");
+}
+
+function getGroupSeasonLayouts(group) {
+  const bySeason = new Map();
+  group.memberIds.map(id=>allAvatars.find(a=>a.userData.memberId===id)).filter(Boolean).forEach(avatar=>{
+    const key=getAvatarSeasonKey(avatar);
+    if(!bySeason.has(key))bySeason.set(key,[]);
+    bySeason.get(key).push(avatar);
+  });
+  return [...bySeason.entries()].map(([seasonKey,members])=>{
+    scene.updateMatrixWorld(true);
+    const points=members.map(avatar=>avatar.getWorldPosition(new THREE.Vector3()));
+    const center=points.reduce((sum,p)=>sum.add(p),new THREE.Vector3()).multiplyScalar(1/points.length);
+    return {seasonKey,members,points,center};
+  });
 }
 
 function removeGroupHitZone(groupId) {
-  const old=groupMeshes.get(groupId);
-  if(old){
-    scene.remove(old);
-    old.geometry?.dispose();
-    old.material?.dispose();
-    groupMeshes.delete(groupId);
+  for(const [key,mesh] of [...groupMeshes]){
+    if(key===groupId || mesh.userData.groupId===groupId){
+      scene.remove(mesh);mesh.geometry?.dispose();mesh.material?.dispose();groupMeshes.delete(key);
+    }
   }
-  const outline=groupOutlines.get(groupId);
-  if(outline){
-    scene.remove(outline);
-    outline.geometry?.dispose();
-    outline.material?.dispose();
-    groupOutlines.delete(groupId);
+  for(const [key,outline] of [...groupOutlines]){
+    if(key===groupId || outline.userData.groupId===groupId){
+      scene.remove(outline);outline.geometry?.dispose();outline.material?.dispose();groupOutlines.delete(key);
+    }
   }
 }
 
@@ -440,104 +447,54 @@ function convexHull2D(points) {
   if(sorted.length<=2)return sorted;
   const cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
   const lower=[],upper=[];
-  for(const point of sorted){
-    while(lower.length>=2 && cross(lower[lower.length-2],lower[lower.length-1],point)<=0)lower.pop();
-    lower.push(point);
-  }
-  for(let i=sorted.length-1;i>=0;i--){
-    const point=sorted[i];
-    while(upper.length>=2 && cross(upper[upper.length-2],upper[upper.length-1],point)<=0)upper.pop();
-    upper.push(point);
-  }
-  lower.pop(); upper.pop();
-  return lower.concat(upper);
+  for(const point of sorted){while(lower.length>=2 && cross(lower[lower.length-2],lower[lower.length-1],point)<=0)lower.pop();lower.push(point);}
+  for(let i=sorted.length-1;i>=0;i--){const point=sorted[i];while(upper.length>=2 && cross(upper[upper.length-2],upper[upper.length-1],point)<=0)upper.pop();upper.push(point);}
+  lower.pop();upper.pop();return lower.concat(upper);
 }
 
-function updateGroupOutline(group) {
-  const layout=groupWorldCenter(group);
+function updateGroupOutline(group, layout) {
   if(!layout)return;
   camera.updateMatrixWorld(true);
   const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0).normalize();
   const up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).normalize();
-  const viewDirection=new THREE.Vector3();
-  camera.getWorldDirection(viewDirection);
-  // Lấy cả đường biên của từng avatar, không chỉ tâm avatar, để đường bao
-  // không cắt lẹm thành viên khi nhìn nghiêng hoặc xoay camera.
+  const viewDirection=new THREE.Vector3();camera.getWorldDirection(viewDirection);
   const projected=[];
   layout.members.forEach((avatar,index)=>{
-    const center=layout.points[index];
-    const worldScale=avatar.getWorldScale(new THREE.Vector3());
+    const center=layout.points[index],worldScale=avatar.getWorldScale(new THREE.Vector3());
     const radius=Math.max(worldScale.x,worldScale.y,0.9)*0.78+0.38;
-    for(let i=0;i<24;i++){
-      const angle=i*Math.PI*2/24;
-      projected.push({
-        x:center.clone().sub(layout.center).dot(right)+Math.cos(angle)*radius,
-        y:center.clone().sub(layout.center).dot(up)+Math.sin(angle)*radius
-      });
-    }
+    for(let i=0;i<24;i++){const angle=i*Math.PI*2/24;projected.push({x:center.clone().sub(layout.center).dot(right)+Math.cos(angle)*radius,y:center.clone().sub(layout.center).dot(up)+Math.sin(angle)*radius});}
   });
-
   let hull=convexHull2D(projected);
-  if(hull.length<3){
-    const center=projected[0] || {x:0,y:0};
-    hull=Array.from({length:24},(_,i)=>{
-      const angle=i*Math.PI*2/24;
-      return {x:center.x+Math.cos(angle)*2,y:center.y+Math.sin(angle)*2};
-    });
-  } else {
-    const center=hull.reduce((sum,p)=>({x:sum.x+p.x/hull.length,y:sum.y+p.y/hull.length}),{x:0,y:0});
-    hull=hull.map(point=>{
-      const dx=point.x-center.x,dy=point.y-center.y;
-      const length=Math.hypot(dx,dy)||1;
-      const scale=(length+0.42)/length;
-      return {x:center.x+dx*scale,y:center.y+dy*scale};
-    });
-  }
-
-  const curvePoints=hull.map(point=>layout.center.clone()
-    .addScaledVector(right,point.x)
-    .addScaledVector(up,point.y)
-    .addScaledVector(viewDirection,-0.08));
+  if(hull.length<3){const center=projected[0]||{x:0,y:0};hull=Array.from({length:24},(_,i)=>{const angle=i*Math.PI*2/24;return{x:center.x+Math.cos(angle)*2,y:center.y+Math.sin(angle)*2};});}
+  else{const center=hull.reduce((sum,p)=>({x:sum.x+p.x/hull.length,y:sum.y+p.y/hull.length}),{x:0,y:0});hull=hull.map(point=>{const dx=point.x-center.x,dy=point.y-center.y,length=Math.hypot(dx,dy)||1,scale=(length+0.42)/length;return{x:center.x+dx*scale,y:center.y+dy*scale};});}
+  const curvePoints=hull.map(point=>layout.center.clone().addScaledVector(right,point.x).addScaledVector(up,point.y).addScaledVector(viewDirection,-0.08));
   const curve=new THREE.CatmullRomCurve3(curvePoints,true,"centripetal",0.35);
-  const vertices=curve.getPoints(Math.max(64,hull.length*12));
-  vertices.push(vertices[0].clone());
+  const vertices=curve.getPoints(Math.max(64,hull.length*12));vertices.push(vertices[0].clone());
   const geometry=new THREE.BufferGeometry().setFromPoints(vertices);
-
-  let outline=groupOutlines.get(group.id);
+  const key=`${group.id}::${layout.seasonKey}`;
+  let outline=groupOutlines.get(key);
+  const outlineOpacity = groupHighlightActive
+    ? (highlightedGroupIds.has(group.id) ? 0.96 : 0.07)
+    : 0.92;
   if(!outline){
-    const material=new THREE.LineBasicMaterial({color:group.color || GROUP_OUTLINE_COLORS[0],transparent:true,opacity:0.92,depthTest:true,depthWrite:false});
-    outline=new THREE.Line(geometry,material);
-    outline.renderOrder=1;
-    outline.userData.groupId=group.id;
-    scene.add(outline);
-    groupOutlines.set(group.id,outline);
-  } else {
+    const material=new THREE.LineBasicMaterial({color:group.color||GROUP_OUTLINE_COLORS[0],transparent:true,opacity:outlineOpacity,depthTest:true,depthWrite:false});
+    outline=new THREE.Line(geometry,material);outline.renderOrder=1;outline.userData.groupId=group.id;outline.userData.seasonKey=layout.seasonKey;scene.add(outline);groupOutlines.set(key,outline);
+  }else{
     outline.geometry.dispose();
     outline.geometry=geometry;
-    outline.material.color.set(group.color || GROUP_OUTLINE_COLORS[0]);
+    outline.material.color.set(group.color||GROUP_OUTLINE_COLORS[0]);
+    outline.material.opacity=outlineOpacity;
+    outline.material.transparent=true;
   }
 }
 
 function refreshGroupMembrane(group) {
   removeGroupHitZone(group.id);
-  const layout=groupWorldCenter(group);
-  if(!layout)return;
-  const radius=Math.max(2.2,...layout.points.map(point=>point.distanceTo(layout.center)+1.45));
-  const geometry=new THREE.SphereGeometry(radius,20,14);
-  const material=new THREE.MeshBasicMaterial({transparent:true,opacity:0,color:0xffffff,colorWrite:false,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
-  const hitZone=new THREE.Mesh(geometry,material);
-  hitZone.position.copy(layout.center);
-  hitZone.renderOrder=1000;
-  hitZone.userData.groupId=group.id;
-  hitZone.userData.isNamedGroupHitZone=true;
-  hitZone.visible=true;
-  scene.add(hitZone);
-  groupMeshes.set(group.id,hitZone);
-  updateGroupOutline(group);
+  getGroupSeasonLayouts(group).forEach(layout=>updateGroupOutline(group,layout));
 }
 
 function updateAllGroupOutlines() {
-  namedGroups.forEach(updateGroupOutline);
+  namedGroups.forEach(refreshGroupMembrane);
 }
 
 controls.addEventListener("change",updateAllGroupOutlines);
@@ -548,6 +505,7 @@ function refreshAllGroupMembranes() {
 function highlightMemberGroup(avatar) {
   const ids = [...namedGroups.values()].filter(group=>group.memberIds.includes(avatar?.userData?.memberId)).map(group=>group.id);
   highlightedGroupIds = new Set(ids);
+  groupHighlightActive = true;
   updateGroupHighlight();
 }
 
@@ -587,16 +545,18 @@ function focusMemberNetwork(avatar) {
     .filter(group => group.memberIds.includes(memberId))
     .map(group => group.id);
   highlightedGroupIds = new Set(relatedGroupIds);
+  groupHighlightActive = true;
   groupOutlines.forEach((outline, id) => {
     if (!outline?.material) return;
     outline.material.transparent = true;
-    outline.material.opacity = highlightedGroupIds.has(id) ? 0.96 : 0.07;
+    outline.material.opacity = highlightedGroupIds.has(outline.userData.groupId) ? 0.96 : 0.07;
   });
 }
 function updateGroupHighlight() {
+  groupHighlightActive = true;
   groupOutlines.forEach((outline,id)=>{
     // Set rỗng nghĩa là không có nhóm nào được chọn: tất cả đường bao tắt màu.
-    const active = highlightedGroupIds.has(id);
+    const active = highlightedGroupIds.has(outline.userData.groupId);
     outline.material.opacity = active ? 0.96 : 0.08;
     outline.material.transparent = true;
   });
@@ -604,18 +564,29 @@ function updateGroupHighlight() {
 
 function focusGroupRelations(group) {
   const memberIds = new Set(group?.memberIds || []);
-  relationPairs.forEach(relation=>{
-    const line=relation._renderedLine;
-    if(!line)return;
-    const belongs=memberIds.has(relation.avatarA.userData.memberId)
-      && memberIds.has(relation.avatarB.userData.memberId);
-    line.traverse(object=>{
-      if(!object.material)return;
-      const originalColor=object.userData.originalColor ?? line.userData.originalColor;
-      const originalOpacity=object.userData.originalOpacity ?? line.userData.originalOpacity ?? 0.9;
-      if(originalColor!==undefined) object.material.color.setHex(belongs ? originalColor : 0x8494aa);
-      object.material.opacity=belongs ? originalOpacity : Math.min(0.12,originalOpacity);
-      object.material.transparent=true;
+
+  // Đồng bộ lại avatar: chỉ thành viên thuộc nhóm được làm nổi bật.
+  allAvatars.forEach(avatar => {
+    if (!avatar.material) return;
+    const belongs = memberIds.has(avatar.userData.memberId);
+    avatar.material.transparent = true;
+    avatar.material.opacity = belongs ? 1 : 0.14;
+  });
+
+  // Chỉ giữ sáng các quan hệ có cả hai đầu mút đều thuộc nhóm.
+  relationPairs.forEach(relation => {
+    const line = relation._renderedLine;
+    if (!line) return;
+    const idA = relation.avatarA?.userData?.memberId;
+    const idB = relation.avatarB?.userData?.memberId;
+    const belongs = memberIds.has(idA) && memberIds.has(idB);
+    line.traverse(object => {
+      if (!object.material || object.name === "relation-hit-area") return;
+      const originalColor = object.userData.originalColor ?? line.userData.originalColor;
+      const originalOpacity = object.userData.originalOpacity ?? line.userData.originalOpacity ?? 0.9;
+      if (originalColor !== undefined) object.material.color.setHex(belongs ? originalColor : 0x8494aa);
+      object.material.opacity = belongs ? originalOpacity : Math.min(0.07, originalOpacity);
+      object.material.transparent = true;
     });
   });
 }
@@ -659,7 +630,7 @@ function getGroupAt(clientX,clientY) {
       const area=Math.abs(polygon.reduce((sum,p,i)=>{
         const q=polygon[(i+1)%polygon.length];return sum+p.x*q.y-q.x*p.y;
       },0))*0.5;
-      candidates.push({group:namedGroups.get(id),area,minEdgeDistance});
+      candidates.push({group:namedGroups.get(outline.userData.groupId),area,minEdgeDistance});
     }
   });
   if(!candidates.length)return null;
@@ -799,11 +770,6 @@ function showGroupDialog(existing=null) {
     const duplicate=[...namedGroups.values()].some(group=>group.id!==existing?.id&&normalizeText(group.name)===normalizeText(name));
     if(duplicate){await showNotice("Tên nhóm đã tồn tại","Vui lòng chọn một tên nhóm khác.");return;}
     if(!ids.length){await showNotice("Chưa có thành viên","Hãy chọn ít nhất một thành viên cho nhóm.");return;}
-    const selectedSeasons=new Set(ids.map(id=>{
-      const avatar=allAvatars.find(item=>item.userData.memberId===id);
-      return avatar?.userData.seasonId || avatar?.userData.seasonName || avatar?.parent?.userData?.seasonName || "";
-    }));
-    if(selectedSeasons.size>1){await showNotice("Nhóm thuộc một mùa","Hãy chọn thành viên trong cùng một mùa. Các nhóm không được trộn thành viên của nhiều mùa.");return;}
     const record=existing || {id:makeId("group"),name:"",memberIds:[]};
     const previousMemberIds=existing ? [...existing.memberIds] : [];
     record.name=name; record.memberIds=ids; record.color=selectedColor;
@@ -1034,6 +1000,7 @@ async function loadDatabase() {
 
   allAvatars.length = 0;
   relationPairs.length = 0;
+  [...namedGroups.keys()].forEach(removeGroupHitZone);
   namedGroups.clear();
   groupMeshes.forEach(mesh=>{ scene.remove(mesh); mesh.geometry?.dispose(); mesh.material?.dispose(); });
   groupMeshes.clear();
@@ -2546,37 +2513,21 @@ function showCustomRoleDialog() {
   });
 }
 
-const sameTypeConflictGroups = [
+const relationConflictGroups = [
   new Set(["older-brother","older-sister"]),
-  new Set(["ambiguous","lover","married"]),
-  new Set(["father","mother"])
+  new Set(["ambiguous","lover","married","divorced","old-ambiguous","ex-lover"]),
+  new Set(["mother","father","adoptive-mother","adoptive-father"])
 ];
 
-const inverseRelationConflicts = new Map([
-  ["ambiguous","old-ambiguous"],
-  ["lover","ex-lover"],
-  ["married","divorced"],
-  ["mother","adoptive-mother"],
-  ["father","adoptive-father"]
-]);
-
 function getConflictingRelation(avatarA,avatarB,selectedRole) {
-  const selectedId = selectedRole.id;
-  const sameTypeGroup = sameTypeConflictGroups.find(items=>items.has(selectedId));
-  const inverseId = inverseRelationConflicts.get(selectedId);
+  const selectedGroup = relationConflictGroups.find(items=>items.has(selectedRole.id));
+  if (!selectedGroup) return null;
 
   return relationPairs.find(relation=>{
     const samePair =
       (relation.avatarA===avatarA && relation.avatarB===avatarB) ||
       (relation.avatarA===avatarB && relation.avatarB===avatarA);
-    if (!samePair) return false;
-
-    const existingId = relation.relationType.id;
-    return Boolean(
-      (sameTypeGroup && sameTypeGroup.has(existingId)) ||
-      existingId===inverseId ||
-      inverseRelationConflicts.get(existingId)===selectedId
-    );
+    return samePair && selectedGroup.has(relation.relationType.id);
   }) || null;
 }
 
@@ -2970,6 +2921,7 @@ renderer.domElement.addEventListener("pointerup",event=>{
     if(isDoubleTap){
       lastGroupTap=null;
       highlightedGroupIds=new Set([selectedGroup.id]);
+      groupHighlightActive=true;
       updateGroupHighlight();
       focusGroupRelations(selectedGroup);
       info.textContent=selectedGroup.name || "Nhóm";
@@ -2995,6 +2947,11 @@ let couplePanelToggle = null;
 
 function setCoupleSceneHighlight(relation) {
   if (!relation) return;
+  // Chọn couple phải xoá hoàn toàn trạng thái nhóm được chọn trước đó.
+  // Giữ chế độ làm mờ nhóm để khi camera xoay và đường bao vẽ lại,
+  // mọi nhóm vẫn mờ, không bị khôi phục theo trạng thái highlight cũ.
+  highlightedGroupIds.clear();
+  groupHighlightActive = true;
   const selectedIds = new Set([
     relation.avatarA?.userData?.memberId,
     relation.avatarB?.userData?.memberId
@@ -3031,6 +2988,8 @@ function setCoupleSceneHighlight(relation) {
 
 function clearCoupleSceneHighlight() {
   selectedCoupleRelationId = null;
+  highlightedGroupIds.clear();
+  groupHighlightActive = false;
   resetRelations();
   allAvatars.forEach(avatar => {
     if (!avatar.material) return;
@@ -3158,6 +3117,7 @@ $("reset-view")?.addEventListener("click",()=>{
   clearCoupleSceneHighlight();
   resetRelations();
   highlightedGroupIds.clear();
+  groupHighlightActive=false;
   // Hiện tất cả phải khôi phục độ sáng ban đầu của toàn bộ đường viền nhóm,
   // không để lại trạng thái mờ từ lần chọn nhóm/thành viên trước.
   groupOutlines.forEach(outline=>{
