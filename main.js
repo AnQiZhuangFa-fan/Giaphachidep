@@ -550,6 +550,49 @@ function highlightMemberGroup(avatar) {
   highlightedGroupIds = new Set(ids);
   updateGroupHighlight();
 }
+
+function focusMemberNetwork(avatar) {
+  if (!avatar?.userData?.memberId) return;
+  const memberId = avatar.userData.memberId;
+  const relatedIds = new Set([memberId]);
+  relationPairs.forEach(relation => {
+    const idA = relation.avatarA?.userData?.memberId;
+    const idB = relation.avatarB?.userData?.memberId;
+    if (idA === memberId && idB) relatedIds.add(idB);
+    if (idB === memberId && idA) relatedIds.add(idA);
+  });
+
+  allAvatars.forEach(item => {
+    if (!item.material) return;
+    item.material.transparent = true;
+    const itemId = item.userData.memberId;
+    item.material.opacity = itemId === memberId ? 1 : relatedIds.has(itemId) ? 0.78 : 0.14;
+  });
+
+  relationPairs.forEach(relation => {
+    const line = relation._renderedLine;
+    if (!line) return;
+    const related = relation.avatarA === avatar || relation.avatarB === avatar;
+    line.traverse(object => {
+      if (!object.material || object.name === "relation-hit-area") return;
+      const originalColor = object.userData.originalColor ?? line.userData.originalColor;
+      const originalOpacity = object.userData.originalOpacity ?? line.userData.originalOpacity ?? 0.9;
+      if (originalColor !== undefined) object.material.color.setHex(related ? originalColor : 0x8494aa);
+      object.material.transparent = true;
+      object.material.opacity = related ? originalOpacity : 0.07;
+    });
+  });
+
+  const relatedGroupIds = [...namedGroups.values()]
+    .filter(group => group.memberIds.includes(memberId))
+    .map(group => group.id);
+  highlightedGroupIds = new Set(relatedGroupIds);
+  groupOutlines.forEach((outline, id) => {
+    if (!outline?.material) return;
+    outline.material.transparent = true;
+    outline.material.opacity = highlightedGroupIds.has(id) ? 0.96 : 0.07;
+  });
+}
 function updateGroupHighlight() {
   groupOutlines.forEach((outline,id)=>{
     // Set rỗng nghĩa là không có nhóm nào được chọn: tất cả đường bao tắt màu.
@@ -2801,7 +2844,7 @@ setupAvatarSelection(
       avatar.parent?.userData?.seasonName || "Chưa phân mùa";
     info.textContent = `${selectedMemberName} · ${selectedSeasonName}`;
     if (isLongPress) openMemberDetail(avatar);
-    if (isDoubleTap) { focusRelations(avatar); highlightMemberGroup(avatar); }
+    if (isDoubleTap) focusMemberNetwork(avatar);
   },
   ()=>editMode!=="off"
 );
@@ -2900,7 +2943,174 @@ renderer.domElement.addEventListener("pointercancel",event=>{
   groupHoldTriggered=false;
 });
 
+let selectedCoupleRelationId = null;
+let couplePanel = null;
+let couplePanelList = null;
+let couplePanelToggle = null;
+
+function setCoupleSceneHighlight(relation) {
+  if (!relation) return;
+  const selectedIds = new Set([
+    relation.avatarA?.userData?.memberId,
+    relation.avatarB?.userData?.memberId
+  ]);
+
+  allAvatars.forEach(avatar => {
+    if (!avatar.material) return;
+    avatar.material.transparent = true;
+    avatar.material.opacity = selectedIds.has(avatar.userData.memberId) ? 1 : 0.14;
+  });
+
+  relationPairs.forEach(item => {
+    const line = item._renderedLine;
+    if (!line) return;
+    const active = item.relationId === relation.relationId;
+    line.traverse(object => {
+      if (!object.material || object.name === "relation-hit-area") return;
+      const originalColor = object.userData.originalColor ?? line.userData.originalColor;
+      const originalOpacity = object.userData.originalOpacity ?? line.userData.originalOpacity ?? 0.9;
+      if (originalColor !== undefined) object.material.color.setHex(active ? originalColor : 0x8494aa);
+      object.material.transparent = true;
+      object.material.opacity = active ? originalOpacity : 0.07;
+    });
+  });
+
+  // Khi chọn couple, không làm nổi bật bất kỳ nhóm nào.
+  // Chỉ giữ sáng đường quan hệ đã chọn và đúng hai thành viên của couple.
+  groupOutlines.forEach(outline => {
+    if (!outline?.material) return;
+    outline.material.opacity = 0.07;
+    outline.material.transparent = true;
+  });
+}
+
+function clearCoupleSceneHighlight() {
+  selectedCoupleRelationId = null;
+  resetRelations();
+  allAvatars.forEach(avatar => {
+    if (!avatar.material) return;
+    avatar.material.opacity = 1;
+    avatar.material.transparent = true;
+  });
+  groupOutlines.forEach(outline => {
+    if (!outline.material) return;
+    outline.material.opacity = 0.92;
+    outline.material.transparent = true;
+  });
+  refreshCouplePanelList();
+}
+
+function refreshCouplePanelList() {
+  if (!couplePanelList) return;
+  couplePanelList.replaceChildren();
+  const couples = relationPairs
+    .filter(relation => (relation.coupleName || "").trim())
+    .sort((a, b) => {
+      const nameA = `${a.avatarA?.userData?.memberName || ""} ${a.coupleName || ""} ${a.avatarB?.userData?.memberName || ""}`;
+      const nameB = `${b.avatarA?.userData?.memberName || ""} ${b.coupleName || ""} ${b.avatarB?.userData?.memberName || ""}`;
+      return nameA.localeCompare(nameB, "vi");
+    });
+
+  if (!couples.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Chưa có couple nào được đặt tên.";
+    empty.style.cssText = "margin:10px 4px;color:#aebbd0;font-size:12px;line-height:1.5;";
+    couplePanelList.appendChild(empty);
+    return;
+  }
+
+  couples.forEach(relation => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.relationId = relation.relationId;
+    button.style.cssText = "display:block;width:100%;padding:9px 8px;margin:2px 0;border:0;border-radius:7px;background:transparent;color:#e8edf5;text-align:left;font-size:12px;line-height:1.45;cursor:pointer;";
+    const nameA = relation.avatarA?.userData?.memberName || "Chưa có tên";
+    const nameB = relation.avatarB?.userData?.memberName || "Chưa có tên";
+    button.textContent = `${nameA} — ${relation.coupleName.trim()} — ${nameB}`;
+    const active = selectedCoupleRelationId === relation.relationId;
+    button.style.background = active ? "#53627a" : "transparent";
+    button.style.color = active ? "#ffffff" : selectedCoupleRelationId ? "#78869a" : "#e8edf5";
+    button.style.opacity = active || !selectedCoupleRelationId ? "1" : "0.58";
+    button.addEventListener("click", () => {
+      selectedCoupleRelationId = relation.relationId;
+      setCoupleSceneHighlight(relation);
+      refreshCouplePanelList();
+    });
+    couplePanelList.appendChild(button);
+  });
+}
+
+function createCouplePanel() {
+  if (couplePanel) return;
+  const host = document.querySelector("main") || document.body;
+
+  couplePanelToggle = document.createElement("button");
+  couplePanelToggle.type = "button";
+  couplePanelToggle.id = "couple-panel-toggle";
+  couplePanelToggle.setAttribute("aria-label", "Mở bảng tên couple");
+  couplePanelToggle.setAttribute("aria-expanded", "false");
+  couplePanelToggle.style.cssText = "position:absolute;z-index:15;left:0;top:34%;width:16px;height:28px;padding:0;border:0;border-radius:0;background:transparent;transform:none;";
+  const toggleStyle = document.createElement("style");
+  toggleStyle.textContent = `#couple-panel-toggle::before,#couple-panel-toggle::after{content:"";position:absolute;right:2px;top:50%;width:13px;height:1.5px;border-radius:2px;background:#dce6eccc;transform-origin:right center}#couple-panel-toggle::before{transform:rotate(35deg)}#couple-panel-toggle::after{transform:rotate(-35deg)}body.is-couple-panel-open .edit-tools,body.is-couple-panel-open #legend-toggle,body.is-couple-panel-open #role-legend,body.is-couple-panel-open #public-inbox-button,body.is-couple-panel-open #admin-inbox-button,body.is-couple-panel-open #shoutout-board-button,body.is-legend-open #couple-panel-toggle{display:none!important}`;
+  document.head.appendChild(toggleStyle);
+
+  couplePanel = document.createElement("section");
+  couplePanel.id = "couple-panel";
+  couplePanel.setAttribute("aria-hidden", "true");
+  couplePanel.style.cssText = "position:absolute;z-index:14;top:8px;bottom:100px;left:0;width:min(50vw,270px);min-width:175px;display:flex;flex-direction:column;overflow:hidden;border:1px solid #53627a;border-left:0;border-radius:0 10px 10px 0;background:#202a3af5;box-shadow:5px 5px 18px #0005;transform:translateX(-105%);visibility:hidden;transition:transform 220ms ease,visibility 220ms ease;";
+
+  const header = document.createElement("div");
+  header.style.cssText = "flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid #46546a;";
+  const title = document.createElement("h3");
+  title.textContent = "Tên couple";
+  title.style.cssText = "margin:0;color:#f4f2ed;font-size:14px;";
+  const actions = document.createElement("div");
+  actions.style.cssText = "display:flex;align-items:center;gap:5px;";
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.textContent = "×";
+  closeButton.setAttribute("aria-label", "Đóng bảng tên couple");
+  closeButton.style.cssText = "padding:0 5px;border:0;border-radius:5px;background:#46546a;color:#f4f2ed;font-size:21px;line-height:1.2;";
+  closeButton.addEventListener("click", closeCouplePanel);
+  actions.append(closeButton);
+  header.append(title, actions);
+
+  couplePanelList = document.createElement("div");
+  couplePanelList.style.cssText = "overflow-y:auto;overscroll-behavior:contain;padding:5px 7px;";
+  couplePanel.append(header, couplePanelList);
+  host.append(couplePanelToggle, couplePanel);
+
+  couplePanelToggle.addEventListener("click", openCouplePanel);
+}
+
+function openCouplePanel() {
+  createCouplePanel();
+  refreshCouplePanelList();
+  // Tránh các công cụ cố định bị bảng couple che khuất.
+  closeLegend();
+  document.body.classList.add("is-couple-panel-open");
+  couplePanel.classList.add("is-open");
+  couplePanel.style.transform = "translateX(0)";
+  couplePanel.style.visibility = "visible";
+  couplePanel.setAttribute("aria-hidden", "false");
+  couplePanelToggle.style.visibility = "hidden";
+  couplePanelToggle.setAttribute("aria-expanded", "true");
+}
+
+function closeCouplePanel() {
+  if (!couplePanel) return;
+  document.body.classList.remove("is-couple-panel-open");
+  couplePanel.style.transform = "translateX(-105%)";
+  couplePanel.style.visibility = "hidden";
+  couplePanel.setAttribute("aria-hidden", "true");
+  couplePanelToggle.style.visibility = "visible";
+  couplePanelToggle.setAttribute("aria-expanded", "false");
+}
+
+createCouplePanel();
+
 $("reset-view")?.addEventListener("click",()=>{
+  clearCoupleSceneHighlight();
   resetRelations();
   highlightedGroupIds.clear();
   // Hiện tất cả phải khôi phục độ sáng ban đầu của toàn bộ đường viền nhóm,
@@ -3013,7 +3223,7 @@ function createInboxButtons() {
     if (!document.getElementById("shoutout-board-button-style")) {
       const style = document.createElement("style");
       style.id = "shoutout-board-button-style";
-      style.textContent = `body.member-detail-open #shoutout-board-button,body.is-legend-open #shoutout-board-button,body.is-member-form-open #shoutout-board-button{visibility:hidden!important;pointer-events:none!important}#shoutout-board-button svg{display:block;}`;
+      style.textContent = `body.member-detail-open #shoutout-board-button,body.is-legend-open #shoutout-board-button,body.is-member-form-open #shoutout-board-button,body.is-couple-panel-open #shoutout-board-button{visibility:hidden!important;pointer-events:none!important}#shoutout-board-button svg{display:block;}`;
       document.head.appendChild(style);
     }
   }
@@ -3108,7 +3318,7 @@ function createShoutoutModal() {
   const guide=document.createElement("div");
   Object.assign(guide.style,{font:"13px/1.65 Arial,sans-serif",color:"#403a43",overflowWrap:"anywhere"});
   const guideSections=[
-    ["Tìm kiếm và chú giải","Nhập tên thật hoặc nghệ danh vào ô tìm kiếm. Chọn kết quả để tập trung vào thành viên đó. Thống kê dưới ô tìm kiếm cho biết số thành viên và quan hệ. Mở bảng chú giải để xem màu sắc của từng loại quan hệ."],
+    ["Tìm kiếm, chú giải và tên couple","Nhập tên thật hoặc nghệ danh vào ô tìm kiếm. Chọn kết quả để tập trung vào thành viên đó. Thống kê dưới ô tìm kiếm cho biết số thành viên và quan hệ. Mở bảng chú giải để xem màu sắc của từng loại quan hệ. Mở bảng couple để xem tên couple và chạm vào couple để làm nổi bật."],
     ["Xem thành viên và quan hệ","Chạm avatar để xem tên và mùa. Nhấn giữ avatar để mở phần giới thiệu. Nhấn đúp avatar để làm nổi bật các quan hệ của thành viên. Chạm đường quan hệ để xem tên couple nếu có. Nút Hiện tất cả đưa màu quan hệ về trạng thái ban đầu."],
     ["Nhóm thành viên","Chạm một lần vào vùng viền nhóm để hiện tên nhóm, nhấn đúp vùng nhóm để làm nổi bật nhóm, nhấn giữ vào vùng nhóm để xem thông tin thành viên nhóm."],
     ["Di chuyển không gian 3D","Kéo một ngón trên vùng trống để xoay gia phả. Giữ vùng trống rồi kéo để di chuyển góc nhìn. Chụm hoặc mở hai ngón để thu phóng."],
