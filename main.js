@@ -1762,14 +1762,11 @@ async function buildOperations() {
 
     if (Object.keys(changes).length) {
       const proposalBefore = cloneData(before);
-      // Không đính kèm ảnh đại diện cũ trong đề xuất nếu ảnh không thay đổi.
-      // Ảnh cũ chỉ cần giữ lại khi chính ảnh là trường đang được chỉnh sửa,
-      // để Admin vẫn kiểm tra xung đột dữ liệu trước khi duyệt.
-      for (const imageKey of ["imageData","imageUrl"]) {
-        if (!Object.prototype.hasOwnProperty.call(changes,imageKey)) {
-          delete proposalBefore[imageKey];
-        }
-      }
+      // Không gửi ảnh đại diện cũ trong phần dữ liệu đối chiếu.
+      // Nếu ảnh được thay đổi, chỉ ảnh mới nằm trong changes; ảnh cũ vẫn
+      // được giữ nguyên trên Firebase cho tới khi Admin duyệt đề xuất.
+      delete proposalBefore.imageData;
+      delete proposalBefore.imageUrl;
       operations.push({action:"update_member",id,before:proposalBefore,changes});
     }
   }
