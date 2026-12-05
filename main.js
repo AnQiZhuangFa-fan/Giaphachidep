@@ -1761,7 +1761,16 @@ async function buildOperations() {
     }
 
     if (Object.keys(changes).length) {
-      operations.push({action:"update_member",id,before:cloneData(before),changes});
+      const proposalBefore = cloneData(before);
+      // Không đính kèm ảnh đại diện cũ trong đề xuất nếu ảnh không thay đổi.
+      // Ảnh cũ chỉ cần giữ lại khi chính ảnh là trường đang được chỉnh sửa,
+      // để Admin vẫn kiểm tra xung đột dữ liệu trước khi duyệt.
+      for (const imageKey of ["imageData","imageUrl"]) {
+        if (!Object.prototype.hasOwnProperty.call(changes,imageKey)) {
+          delete proposalBefore[imageKey];
+        }
+      }
+      operations.push({action:"update_member",id,before:proposalBefore,changes});
     }
   }
 
@@ -2053,15 +2062,23 @@ editSubmitButton?.addEventListener("click",async()=>{
         if (relationData.memberB) memberIds.add(relationData.memberB);
       }
       const memberDetails = {};
+      const makeProposalMemberDetails = source => {
+        const details = cloneData(source);
+        // Thông tin thành viên trong proposal chỉ dùng để hiển thị tên/ngữ cảnh.
+        // Không gửi lại ảnh base64 ở đây vì ảnh (nếu có thay đổi) đã nằm trong operation.
+        delete details.imageData;
+        delete details.imageUrl;
+        return details;
+      };
       for (const avatar of allAvatars) {
         const memberId = avatar.userData.memberId;
         if (memberIds.has(memberId)) {
-          memberDetails[memberId] = getMemberData(avatar);
+          memberDetails[memberId] = makeProposalMemberDetails(getMemberData(avatar));
         }
       }
       for (const memberId of memberIds) {
         if (!memberDetails[memberId] && baselineMembers.has(memberId)) {
-          memberDetails[memberId] = cloneData(baselineMembers.get(memberId));
+          memberDetails[memberId] = makeProposalMemberDetails(baselineMembers.get(memberId));
         }
       }
 
