@@ -1476,23 +1476,34 @@ function showEditMemberDialog(avatar) {
         .filter(group=>group.memberIds.includes(data.memberId))
         .map(group=>group.id);
       const nextGroupIds=groupChecks.filter(c=>c.checked).map(c=>c.value);
-      const emptiedGroup=[...namedGroups.values()].find(group=>group.memberIds.length===1 && group.memberIds.includes(data.memberId) && !nextGroupIds.includes(group.id));
-      if(emptiedGroup){
-        await showNotice("Nhóm cần có thành viên","Không thể bỏ thành viên cuối cùng khỏi nhóm. Hãy thêm thành viên khác vào nhóm trước.");
-        return;
+      const sameGroupMembership=previousGroupIds.length===nextGroupIds.length &&
+        previousGroupIds.every(id=>nextGroupIds.includes(id));
+
+      // Không đụng vào danh sách nhóm nếu người dùng không thay đổi checkbox.
+      // Trước đây thao tác lọc rồi push lại thành viên làm đổi thứ tự memberIds,
+      // khiến buildOperations hiểu nhầm là hàng loạt nhóm đã được chỉnh sửa.
+      if(!sameGroupMembership){
+        const emptiedGroup=[...namedGroups.values()].find(group=>
+          group.memberIds.length===1 &&
+          group.memberIds.includes(data.memberId) &&
+          !nextGroupIds.includes(group.id)
+        );
+        if(emptiedGroup){
+          await showNotice("Nhóm cần có thành viên","Không thể bỏ thành viên cuối cùng khỏi nhóm. Hãy thêm thành viên khác vào nhóm trước.");
+          return;
+        }
+
+        namedGroups.forEach(group=>{
+          const wasMember=previousGroupIds.includes(group.id);
+          const shouldBeMember=nextGroupIds.includes(group.id);
+          if(wasMember===shouldBeMember) return;
+          if(shouldBeMember) group.memberIds.push(data.memberId);
+          else group.memberIds=group.memberIds.filter(id=>id!==data.memberId);
+        });
+        data.groupIds=nextGroupIds;
+        namedGroups.forEach(group=>arrangeGroupMembers(group,group.memberIds));
+        refreshAllGroupMembranes();
       }
-      namedGroups.forEach(group=>{
-        group.memberIds=group.memberIds.filter(id=>id!==data.memberId);
-        if(nextGroupIds.includes(group.id)) group.memberIds.push(data.memberId);
-      });
-      data.groupIds=nextGroupIds;
-      namedGroups.forEach(group=>arrangeGroupMembers(
-        group,
-        previousGroupIds.includes(group.id) || !nextGroupIds.includes(group.id)
-          ? group.memberIds
-          : group.memberIds.filter(id=>id!==data.memberId)
-      ));
-      refreshAllGroupMembranes();
       editHasChanges = true;
       info.textContent = `Đã sửa thông tin ${data.memberName}.`;
       if (editStatus) editStatus.textContent = "Đã có thay đổi trong bản xem trước.";
@@ -1762,11 +1773,14 @@ async function buildOperations() {
 
     if (Object.keys(changes).length) {
       const proposalBefore = cloneData(before);
-      // Không gửi ảnh đại diện cũ trong phần dữ liệu đối chiếu.
-      // Nếu ảnh được thay đổi, chỉ ảnh mới nằm trong changes; ảnh cũ vẫn
-      // được giữ nguyên trên Firebase cho tới khi Admin duyệt đề xuất.
-      delete proposalBefore.imageData;
-      delete proposalBefore.imageUrl;
+      // Không đính kèm ảnh đại diện cũ trong đề xuất nếu ảnh không thay đổi.
+      // Ảnh cũ chỉ cần giữ lại khi chính ảnh là trường đang được chỉnh sửa,
+      // để Admin vẫn kiểm tra xung đột dữ liệu trước khi duyệt.
+      for (const imageKey of ["imageData","imageUrl"]) {
+        if (!Object.prototype.hasOwnProperty.call(changes,imageKey)) {
+          delete proposalBefore[imageKey];
+        }
+      }
       operations.push({action:"update_member",id,before:proposalBefore,changes});
     }
   }
