@@ -1,0 +1,26 @@
+{
+  "id": "./index.html",
+  "name": "Gia phả Chị Đẹp",
+  "short_name": "Gia phả Chị Đẹp",
+  "description": "Không gian gia phả Chị Đẹp",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "./index.html",
+  "scope": "./",
+  "background_color": "#202a3a",
+  "theme_color": "#202a3a",
+  "display": "standalone",
+  "orientation": "any"
+}
