@@ -3353,6 +3353,8 @@ function createShoutoutModal() {
   const guideSections=[
     ["Tìm kiếm, chú giải và tên couple","Nhập tên thật hoặc nghệ danh vào ô tìm kiếm. Chọn kết quả để tập trung vào thành viên đó. Thống kê dưới ô tìm kiếm cho biết số thành viên và quan hệ. Mở bảng chú giải để xem màu sắc của từng loại quan hệ. Mở bảng couple để xem tên couple và chạm vào couple để làm nổi bật."],
     ["Xem thành viên và quan hệ","Chạm avatar để xem tên và mùa. Nhấn giữ avatar để mở phần giới thiệu. Nhấn đúp avatar để làm nổi bật các quan hệ của thành viên. Chạm đường quan hệ để xem tên couple nếu có. Nút Hiện tất cả đưa màu quan hệ về trạng thái ban đầu."],
+    ["Hướng dẫn tạo quan hệ có mũi tên","Khi tạo quan hệ, chọn thành viên A trước rồi chọn thành viên B sau, mũi tên đi từ A đến B. Ý nghĩa từng loại:\nCha: A là cha của B.\nCha nuôi: A là cha nuôi của B.\nMẹ: A là mẹ của B.\nMẹ nuôi: A là mẹ nuôi của B.\nAnh: A là anh của B.\nChị: A là chị của B.\nDì: A là dì của B.\nCô: A là cô của B.\nHồng hài nhi: A là Hồng hài nhi của B.\nBạch nguyệt quang: B là bạch nguyệt quang của A.\nCrush: A crush B.\nVai trò khác: A (vai trò khác) B."],
+    ["Các quan hệ không thể đồng thời tồn tại","Với cùng một cặp thành viên, chỉ được chọn một quan hệ trong mỗi nhóm sau (không phân biệt thứ tự chọn A và B):\nAnh, Chị.\nMập mờ, Mập mờ cũ, Người yêu, Người yêu cũ, Vợ chồng, Ly hôn.\nCha, Cha nuôi, Mẹ, Mẹ nuôi.\nVí dụ: nếu A và B đã có quan hệ Cha thì không thể thêm Cha nuôi, Mẹ hoặc Mẹ nuôi cho chính cặp đó. Các nhóm quan hệ khác nhau vẫn có thể cùng tồn tại nếu không thuộc các nhóm xung đột trên."],
     ["Nhóm thành viên","Chạm một lần vào vùng viền nhóm để hiện tên nhóm, nhấn đúp vùng nhóm để làm nổi bật nhóm, nhấn giữ vào vùng nhóm để xem thông tin thành viên nhóm."],
     ["Di chuyển không gian 3D","Kéo một ngón trên vùng trống để xoay gia phả. Giữ vùng trống rồi kéo để di chuyển góc nhìn. Chụm hoặc mở hai ngón để thu phóng."],
     ["Công cụ chỉnh sửa","Mở biểu tượng cây bút. Chọn vai trò rồi chọn avatar để tạo quan hệ. Có thể thêm thành viên hoặc nhóm, sửa thông tin và xoá đối tượng theo công cụ đang chọn. Chọn Gửi Admin để gửi đề xuất, có thể xem đề xuất đã gửi ở hòm thư."],
@@ -3362,7 +3364,7 @@ function createShoutoutModal() {
   guideSections.forEach(([headingText,bodyText])=>{
     const section=document.createElement("section");section.style.marginBottom="13px";
     const heading=document.createElement("h3");heading.textContent=headingText;heading.style.cssText="margin:0 0 4px;font-size:14px;color:#71582f;";
-    const paragraph=document.createElement("p");paragraph.textContent=bodyText;paragraph.style.cssText="margin:0;";
+    const paragraph=document.createElement("p");paragraph.textContent=bodyText;paragraph.style.cssText="margin:0;white-space:pre-line;";
     section.append(heading,paragraph);guide.appendChild(section);
   });
   back.append(backFlip,backTop,backSubtitle,guide);
